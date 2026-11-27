@@ -41,3 +41,9 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .specs/scratchpad/*.md
 .specs/analysis/*.md
 .specs/reports/*.md
+
+# playwright e2e
+e2e/.tmp
+playwright-report
+blob-report
+test-results
