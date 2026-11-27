@@ -14,6 +14,11 @@ bun test                                      # run all tests (coverage runs aut
 bun test src/client/features/timer/useTimer.test.tsx  # run a single test file
 bun test -t "dispatches START_FOCUS"          # filter by test name
 
+bun run test:e2e                              # Playwright e2e suite (boots its own server, see E2E tests below)
+bun run test:e2e -- e2e/auth.e2e.ts           # a single e2e file; add --project=desktop-chromium, -g "name", --ui, --headed as needed
+bun run test:e2e:report                       # open the last HTML report
+bunx playwright install chromium              # one-time browser download after install/upgrade
+
 bunx tsc --noEmit                             # typecheck (no separate lint/format tooling is configured)
 
 bun run db:generate                           # generate a Drizzle migration from schema.ts changes
@@ -146,3 +151,16 @@ A **classic Pomodoro cycle ("set")** is `FOCUSES_PER_SET` (4, in `shared/stats/g
 - `noUncheckedIndexedAccess` is enabled in `tsconfig.json`, so array-index access (e.g. `document.querySelectorAll('input')` results) is typed as possibly `undefined` — use a non-null assertion or a typed-tuple cast at the point of use in tests.
 - Components under `client/features/**`, `client/ui/`, and `client/api.ts` are expected to have colocated `*.test.ts(x)` files and are held to 100% function/line coverage; small pure per-feature utility files (`calculateRemaining.ts`, `formatTime.ts`, `progressRing.ts`, `timerStorage.ts`, `authFlag.ts`, `cn.ts`) are excluded from the coverage report (see `bunfig.toml`'s `coveragePathIgnorePatterns`) but should still have tests where behavior is non-trivial.
 - A class with a property initializer but no explicit `constructor()` (e.g. `private windows = new Map()`) can under-report function coverage in Bun's instrumentation even when fully exercised — give classes an explicit constructor if this happens.
+
+## E2E tests (Playwright)
+
+`e2e/*.e2e.ts` (named `.e2e.ts`, not `.spec.ts`, so `bun test` never picks them up), configured in `playwright.config.ts`. **No app code is test-aware** — everything test-only lives under `e2e/support/`:
+
+- `e2e/support/server.ts` is Playwright's `webServer`: started with `bun --no-env-file` (the dev `.env` holds a real Resend key), it wipes and migrates `e2e/.tmp/e2e.db`, then imports the unmodified `src/server/index.ts` on port 3210 (dev mode, so OTPs are logged rather than emailed). The same process runs a loopback-only **control server** on 3211 (`e2e/support/control.ts` is its client) that captures logged OTP codes and seeds/inspects state with no public API: users + sessions, phase/catch rows with explicit timestamps, OTP/session expiry, synced timer state, rate-limit reset.
+- `e2e/support/fixtures.ts` — import `test`/`expect` from here, not `@playwright/test`. `test.use({ signedIn: true })` starts the test signed in as a fresh `account` (seeded session cookie + `pokedoro-auth-flag` in `storageState` — the flag is what makes `AuthContext` call `/me`). Sprite/font hosts are stubbed (suite is offline-safe); any uncaught `pageerror` fails the test. `adoptSession(page, user)` + reload simulates signing in from an already-open browser, which exercises `useAccountSync`'s login branch without OTP traffic.
+- `e2e/support/app.ts` — `AppPage` locators/actions (role/label-based).
+- **Time**: `page.clock.install()` before `goto`, then `page.clock.fastForward('25:00')` to complete phases; the fake clock survives reloads.
+- **OTP rate limits**: all tests hit the server from 127.0.0.1 and share one in-memory limiter, so every real `/api/auth/request-otp` call lives in `auth.e2e.ts`, which runs its tests sequentially, resets the limiter in `beforeEach`, and is excluded from the mobile project. Anywhere else, use `signedIn`/`adoptSession`/`control.createSession` instead of the OTP flow.
+- **Projects**: `desktop-chromium` runs everything; `mobile-chromium` (Pixel 7) runs only tests tagged `@mobile` in their title.
+- Seeded phase timestamps must be distinct: `pomodoro_cycles`/`pokemon_catches` store timestamps at 1-second precision and `groupIntoSets` orders by them.
+- **Known app bugs** are pinned as `test.fail(true, 'BUG: …')` tests (search for `BUG:`). When one gets fixed, that test starts "failing" (unexpected pass) — delete the `test.fail` line.
