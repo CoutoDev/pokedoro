@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm'
 
 import { db } from '@/server/db/client'
 import { pomodoroCycles } from '@/server/db/schema'
-import { isTrustedOrigin } from '@/server/lib/csrf'
+import { rejectCrossSiteJsonRequest } from '@/server/lib/csrf'
 import { plannedSeconds } from '@/server/lib/plannedSeconds'
 import { getSessionUser, parseSessionCookie } from '@/server/lib/session'
 import { stoppedCyclePayloadSchema } from '@/shared/schemas/pomodoroCycle'
@@ -13,9 +13,8 @@ import { stoppedCyclePayloadSchema } from '@/shared/schemas/pomodoroCycle'
  * returns 200 instead of failing on the primary key.
  */
 export async function createStoppedCycle(req: Request): Promise<Response> {
-  if (!isTrustedOrigin(req)) {
-    return Response.json({ error: 'Forbidden' }, { status: 403 })
-  }
+  const rejected = rejectCrossSiteJsonRequest(req)
+  if (rejected) return rejected
 
   const user = await getSessionUser(parseSessionCookie(req.headers.get('cookie')))
   if (!user) {

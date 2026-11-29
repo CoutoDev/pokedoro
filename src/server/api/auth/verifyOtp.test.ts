@@ -39,6 +39,54 @@ function postRequest(body: unknown) {
 }
 
 describe('verifyOtp', () => {
+  // A cross-site <form enctype="text/plain"> can post a body that req.json()
+  // parses — this is the login-CSRF payload (sign the victim into the
+  // attacker's account). happy-dom strips Origin from the init, so append it.
+  function crossSiteFormPost(body: unknown, origin?: string) {
+    const req = new Request('http://localhost/api/auth/verify-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(body),
+    })
+    if (origin) req.headers.append('origin', origin)
+    return req
+  }
+
+  it('returns 403 and signs nobody in for a cross-origin request', async () => {
+    const email = 'csrf-origin@example.com'
+    await insertOtp(email)
+    const req = postRequest({ email, code: CODE })
+    req.headers.append('origin', 'https://evil.example.com')
+
+    const res = await verifyOtp(req)
+
+    expect(res.status).toBe(403)
+    expect(await db.select().from(users).where(eq(users.email, email))).toHaveLength(0)
+    const [otpRow] = await db.select().from(otpCodes).where(eq(otpCodes.email, email))
+    expect(otpRow?.attempts).toBe(0)
+  })
+
+  it('returns 415 and signs nobody in for a text/plain body, even without an Origin header', async () => {
+    const email = 'csrf-text-plain@example.com'
+    await insertOtp(email)
+
+    const res = await verifyOtp(crossSiteFormPost({ email, code: CODE }))
+
+    expect(res.status).toBe(415)
+    expect(await db.select().from(users).where(eq(users.email, email))).toHaveLength(0)
+  })
+
+  it('does not consume the per-IP rate limit for a rejected cross-site request', async () => {
+    const server = { requestIP: () => ({ address: '203.0.113.50' }) }
+
+    for (let i = 0; i < 40; i++) {
+      await verifyOtp(crossSiteFormPost({ email: 'no-otp@example.com', code: CODE }, 'https://evil.example.com'), server)
+    }
+    const res = await verifyOtp(postRequest({ email: 'no-otp@example.com', code: CODE }), server)
+
+    expect(res.status).toBe(400)
+  })
+
   it('returns 400 when the request body fails validation', async () => {
     const res = await verifyOtp(postRequest({ email: 'not-an-email', code: CODE }))
 

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 
 import { db } from '@/server/db/client'
 import { timerStates } from '@/server/db/schema'
-import { isTrustedOrigin } from '@/server/lib/csrf'
+import { rejectCrossSiteJsonRequest } from '@/server/lib/csrf'
 import { getSessionUser, parseSessionCookie } from '@/server/lib/session'
 import { timerStateWireSchema } from '@/shared/schemas/pomodoroCycle'
 
@@ -24,9 +24,8 @@ export async function getTimerState(req: Request): Promise<Response> {
 }
 
 export async function saveTimerState(req: Request): Promise<Response> {
-  if (!isTrustedOrigin(req)) {
-    return Response.json({ error: 'Forbidden' }, { status: 403 })
-  }
+  const rejected = rejectCrossSiteJsonRequest(req)
+  if (rejected) return rejected
 
   const token = parseSessionCookie(req.headers.get('cookie'))
   const user = await getSessionUser(token)
