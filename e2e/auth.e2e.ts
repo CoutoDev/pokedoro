@@ -181,6 +181,33 @@ test.describe('sign-in errors', () => {
     await app.expectSignedOut()
   })
 
+  test('after 10 wrong codes in an hour the email is locked, even with a fresh right code', async ({ app }) => {
+    // Fresh codes reset the 5-per-code cap; the per-email cap is what stops
+    // an attacker from cycling codes (from many IPs) to keep guessing.
+    const email = uniqueEmail('brute')
+    const login = new LoginDialog(app)
+    await login.open()
+
+    let code: string | undefined
+    for (let round = 0; round < 2; round++) {
+      await login.requestCode(email)
+      code = await control.otpFor(email, { previous: code })
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await login.submitCode(wrongCode(code))
+        await expect(login.alert).toHaveText('Invalid code')
+        await login.code.fill('')
+      }
+      await login.back.click()
+    }
+
+    await login.requestCode(email)
+    const freshCode = await control.otpFor(email, { previous: code })
+    await login.submitCode(freshCode)
+
+    await expect(login.alert).toHaveText('Too many requests, please try again later')
+    await app.expectSignedOut()
+  })
+
   test('an expired code is rejected', async ({ app }) => {
     const email = uniqueEmail('expired')
     const login = new LoginDialog(app)

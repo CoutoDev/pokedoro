@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
-import { eq } from 'drizzle-orm'
+import { afterEach, describe, expect, it, mock, setSystemTime, spyOn } from 'bun:test'
+import { and, eq, isNull } from 'drizzle-orm'
 
 import { db } from '@/server/db/client'
 import { otpCodes, sessions, users } from '@/server/db/schema'
 import { hashOtp, OTP_MAX_ATTEMPTS } from '@/server/lib/otp'
 import { resetRateLimits } from '@/server/lib/rateLimit'
 
-import { verifyOtp } from './verifyOtp'
+import { EMAIL_DAILY_LIMIT, EMAIL_HOURLY_LIMIT, verifyOtp } from './verifyOtp'
 
 const CODE = '123456'
 
@@ -28,6 +28,7 @@ async function insertOtp(email: string, overrides: Partial<typeof otpCodes.$infe
 afterEach(() => {
   mock.restore()
   resetRateLimits()
+  setSystemTime()
 })
 
 function postRequest(body: unknown) {
@@ -197,12 +198,118 @@ describe('verifyOtp', () => {
   it('returns 429 once a client IP exceeds its verify rate limit', async () => {
     const server = { requestIP: () => ({ address: '203.0.113.7' }) }
 
+    // Distinct emails, so it's the per-IP cap (not a per-email one) that trips.
     for (let i = 0; i < 30; i++) {
-      await verifyOtp(postRequest({ email: 'no-otp@example.com', code: CODE }), server)
+      await verifyOtp(postRequest({ email: `ip-verify-${i}@example.com`, code: CODE }), server)
     }
-    const res = await verifyOtp(postRequest({ email: 'no-otp@example.com', code: CODE }), server)
+    const res = await verifyOtp(postRequest({ email: 'ip-verify-final@example.com', code: CODE }), server)
 
     expect(res.status).toBe(429)
     expect(await res.json()).toEqual({ error: 'Too many requests, please try again later' })
+  })
+
+  describe('per-email caps (brute force from many IPs)', () => {
+    let ipCounter = 0
+    /** A fresh client IP per request: the attacker the per-IP cap can't see. */
+    const distributed = { requestIP: () => ({ address: `198.51.100.${++ipCounter % 250}` }) }
+    const HOUR = 60 * 60 * 1000
+
+    /** One wrong guess against a fresh code, so the per-code attempt cap never trips first. */
+    async function freshOtp(email: string) {
+      // Like requestOtpForEmail: retire older codes, since createdAt has 1s
+      // precision and the newest-code lookup could otherwise pick a spent one.
+      await db.update(otpCodes).set({ consumedAt: new Date() }).where(and(eq(otpCodes.email, email), isNull(otpCodes.consumedAt)))
+      await insertOtp(email)
+    }
+
+    async function wrongGuess(email: string) {
+      await freshOtp(email)
+      return verifyOtp(postRequest({ email, code: '000000' }), distributed)
+    }
+
+    it(`refuses the correct code after ${EMAIL_HOURLY_LIMIT.max} guesses in an hour, with Retry-After`, async () => {
+      const email = 'brute-hourly@example.com'
+      for (let i = 0; i < EMAIL_HOURLY_LIMIT.max; i++) {
+        expect((await wrongGuess(email)).status).toBe(400)
+      }
+
+      await freshOtp(email)
+      const res = await verifyOtp(postRequest({ email, code: CODE }), distributed)
+
+      expect(res.status).toBe(429)
+      expect(await res.json()).toEqual({ error: 'Too many requests, please try again later' })
+      const retryAfter = Number(res.headers.get('Retry-After'))
+      expect(retryAfter).toBeGreaterThan(0)
+      expect(retryAfter).toBeLessThanOrEqual(EMAIL_HOURLY_LIMIT.windowMs / 1000)
+      expect(await db.select().from(users).where(eq(users.email, email))).toHaveLength(0)
+    })
+
+    it('does not evaluate the code once capped (the OTP attempt counter is untouched)', async () => {
+      const email = 'brute-not-evaluated@example.com'
+      for (let i = 0; i < EMAIL_HOURLY_LIMIT.max; i++) await wrongGuess(email)
+
+      const res = await wrongGuess(email)
+
+      expect(res.status).toBe(429)
+      // The code issued for the refused guess is the only one still unconsumed.
+      const [pending] = await db.select().from(otpCodes).where(and(eq(otpCodes.email, email), isNull(otpCodes.consumedAt)))
+      expect(pending?.attempts).toBe(0)
+    })
+
+    it('treats differently-cased spellings of an email as the same account', async () => {
+      for (let i = 0; i < EMAIL_HOURLY_LIMIT.max; i++) await wrongGuess('brute-case@example.com')
+
+      await freshOtp('brute-case@example.com')
+      const res = await verifyOtp(postRequest({ email: 'Brute-Case@Example.COM', code: CODE }), distributed)
+
+      expect(res.status).toBe(429)
+    })
+
+    it('does not affect other emails', async () => {
+      for (let i = 0; i < EMAIL_HOURLY_LIMIT.max; i++) await wrongGuess('brute-victim@example.com')
+
+      const other = 'brute-bystander@example.com'
+      await freshOtp(other)
+      const res = await verifyOtp(postRequest({ email: other, code: CODE }), distributed)
+
+      expect(res.status).toBe(200)
+    })
+
+    it('allows sign-in again once the hourly window resets', async () => {
+      const email = 'brute-hour-reset@example.com'
+      setSystemTime(new Date('2026-06-01T00:00:00Z'))
+      for (let i = 0; i < EMAIL_HOURLY_LIMIT.max; i++) await wrongGuess(email)
+
+      setSystemTime(new Date(Date.now() + HOUR + 1000))
+      await freshOtp(email)
+      const res = await verifyOtp(postRequest({ email, code: CODE }), distributed)
+
+      expect(res.status).toBe(200)
+    })
+
+    it(`caps evaluated guesses at ${EMAIL_DAILY_LIMIT.max} a day, not counting hourly-refused ones`, async () => {
+      const email = 'brute-daily@example.com'
+      let now = new Date('2026-06-02T00:00:00Z').getTime()
+      setSystemTime(new Date(now))
+
+      const hours = EMAIL_DAILY_LIMIT.max / EMAIL_HOURLY_LIMIT.max
+      for (let hour = 0; hour < hours; hour++) {
+        for (let i = 0; i < EMAIL_HOURLY_LIMIT.max; i++) {
+          expect((await wrongGuess(email)).status).toBe(400)
+        }
+        // Refused by the hourly cap: must not eat into the daily budget.
+        expect((await wrongGuess(email)).status).toBe(429)
+        now += HOUR + 1000
+        setSystemTime(new Date(now))
+      }
+
+      await freshOtp(email)
+      const res = await verifyOtp(postRequest({ email, code: CODE }), distributed)
+      expect(res.status).toBe(429)
+
+      setSystemTime(new Date(now + EMAIL_DAILY_LIMIT.windowMs))
+      await freshOtp(email)
+      expect((await verifyOtp(postRequest({ email, code: CODE }), distributed)).status).toBe(200)
+    })
   })
 })

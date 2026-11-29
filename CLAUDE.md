@@ -117,7 +117,7 @@ A **classic Pomodoro cycle ("set")** is `FOCUSES_PER_SET` (4, in `shared/stats/g
 | Route | Handler | Notes |
 |---|---|---|
 | `POST /api/auth/request-otp` | `server/api/auth/requestOtp.ts` | Parses email, rate-limits (per-email + per-IP), calls `requestOtpForEmail` |
-| `POST /api/auth/verify-otp` | `server/api/auth/verifyOtp.ts` | Parses email+code, rate-limits (per-IP), calls `verifyOtpAndSignIn` |
+| `POST /api/auth/verify-otp` | `server/api/auth/verifyOtp.ts` | Parses email+code, rate-limits (per-IP, plus per-email 10/hour + 30/day so guessing can't be spread across IPs), calls `verifyOtpAndSignIn` |
 | `GET /api/auth/me` | `server/api/auth/me.ts` | Resolves the session cookie to a user |
 | `POST /api/auth/logout` | `server/api/auth/logout.ts` | CSRF-checked; destroys the session, clears the cookie |
 | `POST /api/cycles` | `server/api/cycles.ts` | CSRF + session checked; records a completed Pomodoro cycle and its Pokémon catch atomically. Anti-farming: 422 under 60s, 429 if paced too soon (see Pokémon section) |
