@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { requestOtpForEmail } from '@/server/auth/service'
+import { rejectCrossSiteJsonRequest } from '@/server/lib/csrf'
 import { consumeRateLimit, getClientIp, type IpSource } from '@/server/lib/rateLimit'
 
 const bodySchema = z.object({ email: z.email().max(254) })
@@ -12,6 +13,9 @@ const EMAIL_RATE_LIMIT = { max: 3, windowMs: 10 * 60 * 1000 }
 const IP_RATE_LIMIT = { max: 20, windowMs: 10 * 60 * 1000 }
 
 export async function requestOtp(req: Request, server?: IpSource): Promise<Response> {
+  const rejected = rejectCrossSiteJsonRequest(req)
+  if (rejected) return rejected
+
   const parsed = bodySchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return Response.json({ error: 'Invalid email' }, { status: 400 })

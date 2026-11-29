@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { isTrustedOrigin } from './csrf'
+import { isJsonRequest, isTrustedOrigin, rejectCrossSiteJsonRequest } from './csrf'
 
 /**
  * happy-dom's `Request` (registered globally for DOM tests) strips `Origin`
@@ -41,5 +41,42 @@ describe('isTrustedOrigin', () => {
 
   it('returns true when neither header is present', () => {
     expect(isTrustedOrigin(request())).toBe(true)
+  })
+})
+
+describe('isJsonRequest', () => {
+  it('accepts application/json, with or without parameters and in any case', () => {
+    expect(isJsonRequest(request({ 'content-type': 'application/json' }))).toBe(true)
+    expect(isJsonRequest(request({ 'content-type': 'Application/JSON; charset=utf-8' }))).toBe(true)
+  })
+
+  it('rejects the content types a cross-site form can send without a preflight', () => {
+    expect(isJsonRequest(request({ 'content-type': 'text/plain' }))).toBe(false)
+    expect(isJsonRequest(request({ 'content-type': 'application/x-www-form-urlencoded' }))).toBe(false)
+    expect(isJsonRequest(request({ 'content-type': 'multipart/form-data; boundary=x' }))).toBe(false)
+  })
+
+  it('rejects a request with no Content-Type', () => {
+    expect(isJsonRequest(request())).toBe(false)
+  })
+})
+
+describe('rejectCrossSiteJsonRequest', () => {
+  it('returns null for a same-origin JSON request', () => {
+    expect(rejectCrossSiteJsonRequest(request({ origin: 'http://localhost', 'content-type': 'application/json' }))).toBeNull()
+  })
+
+  it('returns 403 for a cross-origin request, even with a JSON Content-Type', async () => {
+    const res = rejectCrossSiteJsonRequest(request({ origin: 'https://evil.example.com', 'content-type': 'application/json' }))
+
+    expect(res?.status).toBe(403)
+    expect(await res?.json()).toEqual({ error: 'Forbidden' })
+  })
+
+  it('returns 415 for a non-JSON Content-Type', async () => {
+    const res = rejectCrossSiteJsonRequest(request({ 'content-type': 'text/plain' }))
+
+    expect(res?.status).toBe(415)
+    expect(await res?.json()).toEqual({ error: 'Content-Type must be application/json' })
   })
 })

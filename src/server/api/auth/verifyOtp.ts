@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { verifyOtpAndSignIn } from '@/server/auth/service'
 import { OTP_LENGTH } from '@/server/lib/otp'
+import { rejectCrossSiteJsonRequest } from '@/server/lib/csrf'
 import { consumeRateLimit, getClientIp, type IpSource } from '@/server/lib/rateLimit'
 
 const bodySchema = z.object({
@@ -16,6 +17,9 @@ const bodySchema = z.object({
 const IP_RATE_LIMIT = { max: 30, windowMs: 10 * 60 * 1000 }
 
 export async function verifyOtp(req: Request, server?: IpSource): Promise<Response> {
+  const rejected = rejectCrossSiteJsonRequest(req)
+  if (rejected) return rejected
+
   const parsed = bodySchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return Response.json({ error: 'Invalid request' }, { status: 400 })

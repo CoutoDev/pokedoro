@@ -21,6 +21,31 @@ afterEach(() => {
 })
 
 describe('requestOtp', () => {
+  it('returns 403 and stores no code for a cross-origin request', async () => {
+    const email = 'csrf-request-origin@example.com'
+    const req = postRequest({ email })
+    req.headers.append('origin', 'https://evil.example.com')
+
+    const res = await requestOtp(req)
+
+    expect(res.status).toBe(403)
+    expect(await db.select().from(otpCodes).where(eq(otpCodes.email, email))).toHaveLength(0)
+  })
+
+  it('returns 415 and stores no code for a non-JSON Content-Type', async () => {
+    const email = 'csrf-request-text-plain@example.com'
+    const req = new Request('http://localhost/api/auth/request-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ email }),
+    })
+
+    const res = await requestOtp(req)
+
+    expect(res.status).toBe(415)
+    expect(await db.select().from(otpCodes).where(eq(otpCodes.email, email))).toHaveLength(0)
+  })
+
   it('returns 400 for an invalid email', async () => {
     spyOn(console, 'log').mockImplementation(() => {})
 

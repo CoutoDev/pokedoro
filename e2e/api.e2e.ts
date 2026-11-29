@@ -77,6 +77,10 @@ test.describe('CSRF origin checks', () => {
     ['POST', '/api/cycles/stopped', cycle({ elapsedSeconds: 60 })],
     ['PUT', '/api/timer-state', timerState],
     ['POST', '/api/auth/logout', {}],
+    // The CSRF gate runs before the OTP rate limiters, so these never touch
+    // the shared limiter that auth.e2e.ts depends on.
+    ['POST', '/api/auth/request-otp', { email: 'csrf@e2e.test' }],
+    ['POST', '/api/auth/verify-otp', { email: 'csrf@e2e.test', code: '123456' }],
   ] as const
 
   for (const [method, path, body] of mutating) {
@@ -109,9 +113,51 @@ test.describe('CSRF origin checks', () => {
   })
 })
 
+// A cross-site <form> can only send these content types without a CORS
+// preflight, and req.json() would parse a JSON-shaped text/plain body — the
+// login-CSRF vector. No Origin header here: the Content-Type rule must hold
+// even for a browser that sends none.
+test.describe('CSRF content-type checks', () => {
+  const jsonBodied = [
+    ['POST', '/api/cycles', cycle()],
+    ['POST', '/api/cycles/stopped', cycle({ elapsedSeconds: 60 })],
+    ['PUT', '/api/timer-state', timerState],
+    ['POST', '/api/auth/request-otp', { email: 'csrf@e2e.test' }],
+    ['POST', '/api/auth/verify-otp', { email: 'csrf@e2e.test', code: '123456' }],
+  ] as const
+
+  for (const [method, path, body] of jsonBodied) {
+    for (const contentType of ['text/plain', 'application/x-www-form-urlencoded']) {
+      test(`${method} ${path} rejects Content-Type ${contentType}`, async ({ request, account }) => {
+        const res = await request.fetch(path, {
+          method,
+          headers: auth(account.token, { 'content-type': contentType }),
+          data: JSON.stringify(body),
+        })
+        expect(res.status()).toBe(415)
+        expect(await res.json()).toEqual({ error: 'Content-Type must be application/json' })
+      })
+    }
+  }
+
+  test('a text/plain verify-otp does not sign anyone in or create a user', async ({ request }) => {
+    const email = `csrf-login-${crypto.randomUUID().slice(0, 8)}@e2e.test`
+    const res = await request.post('/api/auth/verify-otp', {
+      headers: { 'content-type': 'text/plain' },
+      data: JSON.stringify({ email, code: '123456' }),
+    })
+    expect(res.status()).toBe(415)
+    expect(res.headers()['set-cookie']).toBeUndefined()
+    expect(await control.userExists(email)).toBe(false)
+  })
+})
+
 test.describe('validation', () => {
   test('request-otp rejects a body that is not JSON', async ({ request }) => {
-    const res = await request.post('/api/auth/request-otp', { data: 'not json', headers: { 'content-type': 'text/plain' } })
+    const res = await request.post('/api/auth/request-otp', {
+      data: 'not json',
+      headers: { 'content-type': 'application/json' },
+    })
     expect(res.status()).toBe(400)
     expect(await res.json()).toEqual({ error: 'Invalid email' })
   })
