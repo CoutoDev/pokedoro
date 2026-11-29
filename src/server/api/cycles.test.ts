@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 
 import { db } from '@/server/db/client'
@@ -35,6 +35,10 @@ function postRequest(body: unknown, token?: string) {
 
   return req
 }
+
+afterEach(() => {
+  mock.restore()
+})
 
 describe('createCycle', () => {
   it('returns 403 when the request comes from an untrusted origin', async () => {
@@ -344,5 +348,28 @@ describe('createCycle', () => {
       .from(pokemonCatches)
       .where(eq(pokemonCatches.userId, userId1))
     expect(user1Catches).toHaveLength(1)
+  })
+
+  it('returns 500 and logs when the transaction fails with a non-constraint error', async () => {
+    const { id: userId, token } = await createUserWithSession('cycles-db-error@example.com')
+    spyOn(db, 'transaction').mockImplementation(() => {
+      throw Object.assign(new Error('disk I/O error'), { code: 'SQLITE_IOERR' })
+    })
+    const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
+
+    const res = await createCycle(postRequest({
+      cycleId: crypto.randomUUID(),
+      phase: 'FOCUS',
+      focusDuration: 1500,
+      shortBreakDuration: 300,
+      longBreakDuration: 900,
+    }, token))
+
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ ok: false, error: 'Couldn\'t catch it — try again' })
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Failed to record cycle and catch',
+      expect.objectContaining({ userId, phase: 'FOCUS' }),
+    )
   })
 })
