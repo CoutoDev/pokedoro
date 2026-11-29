@@ -2,9 +2,9 @@ import { eq } from 'drizzle-orm'
 
 import { db } from '@/server/db/client'
 import { pokemonCatches, pomodoroCycles } from '@/server/db/schema'
-import { plannedSeconds } from '@/server/lib/plannedSeconds'
+import { toPhaseRecord } from '@/server/lib/phaseRecord'
 import { getSessionUser, parseSessionCookie } from '@/server/lib/session'
-import { cycleStatsResponseSchema, outcomeSchema, type PhaseRecord } from '@/shared/schemas/cycleStats'
+import { cycleStatsResponseSchema } from '@/shared/schemas/cycleStats'
 import { computeStats } from '@/shared/stats/computeStats'
 import { groupIntoSets } from '@/shared/stats/groupIntoSets'
 
@@ -27,15 +27,7 @@ export async function getCycleStats(req: Request): Promise<Response> {
     .leftJoin(pokemonCatches, eq(pokemonCatches.cycleId, pomodoroCycles.id))
     .where(eq(pomodoroCycles.userId, user.id))
 
-  const records: PhaseRecord[] = rows.map(({ cycle, speciesId }) => ({
-    cycleId: cycle.id,
-    phase: cycle.phase as PhaseRecord['phase'],
-    outcome: outcomeSchema.catch('COMPLETED').parse(cycle.outcome),
-    plannedSeconds: plannedSeconds(cycle as Parameters<typeof plannedSeconds>[0]),
-    elapsedSeconds: cycle.elapsedSeconds,
-    endedAt: cycle.completedAt.toISOString(),
-    speciesId,
-  }))
+  const records = rows.map(({ cycle, speciesId }) => toPhaseRecord(cycle, speciesId))
 
   const parsed = cycleStatsResponseSchema.safeParse({
     stats: computeStats(records),

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'bun:test'
 import type { PhaseRecord } from '@/shared/schemas/cycleStats'
 
 import { computeStats } from './computeStats'
-import { FOCUSES_PER_SET, groupIntoSets } from './groupIntoSets'
+import { FOCUSES_PER_SET, groupIntoSets, longBreakClosesSet } from './groupIntoSets'
 
 let n = 0
 function rec(phase: PhaseRecord['phase'], outcome: PhaseRecord['outcome'] = 'COMPLETED', speciesId: number | null = null): PhaseRecord {
@@ -71,6 +71,37 @@ describe('groupIntoSets', () => {
 
     expect(sets).toHaveLength(1)
     expect(sets[0]!.phases[0]!.phase).toBe('FOCUS')
+  })
+})
+
+describe('longBreakClosesSet', () => {
+  const later = () => new Date(2026, 0, 2).toISOString()
+  const focuses = (count: number) => Array.from({ length: count }, () => [rec('FOCUS'), rec('SHORT_BREAK')]).flat()
+
+  it('is true right after the closing focus of a set', () => {
+    const history = [...focuses(FOCUSES_PER_SET - 1), rec('FOCUS')]
+    expect(longBreakClosesSet(history, later())).toBe(true)
+  })
+
+  it('is false with no history', () => {
+    expect(longBreakClosesSet([], later())).toBe(false)
+  })
+
+  it('is false before the set has FOCUSES_PER_SET completed focuses', () => {
+    expect(longBreakClosesSet(focuses(FOCUSES_PER_SET - 1), later())).toBe(false)
+  })
+
+  it('does not count stopped focus sessions', () => {
+    const history = [...focuses(FOCUSES_PER_SET - 1), rec('FOCUS', 'STOPPED')]
+    expect(longBreakClosesSet(history, later())).toBe(false)
+  })
+
+  it('is false when another phase came between the closing focus and the long break', () => {
+    expect(longBreakClosesSet(focuses(FOCUSES_PER_SET), later())).toBe(false)
+  })
+
+  it('is false when the set already has its long break', () => {
+    expect(longBreakClosesSet(classicSet(), later())).toBe(false)
   })
 })
 

@@ -52,6 +52,8 @@ export const control = {
   expireOtps: (email: string) => call('/otp/expire', { body: { email } }),
   resetRateLimits: () => call('/rate-limits/reset', { method: 'POST' }),
   seedPhases: (email: string, phases: PhaseSeed[]) => call('/phases', { body: { email, phases } }),
+  /** Ages the user's recorded phases/catches by `seconds` of server time (see server.ts). */
+  backdatePhases: (email: string, seconds: number) => call('/phases/backdate', { body: { email, seconds } }),
   listPhases: (email: string) => call<PhaseRow[]>(`/phases/list?email=${encodeURIComponent(email)}`),
   timerState: async (email: string) =>
     (await call<{ state: Record<string, unknown> | null }>(`/timer-state?email=${encodeURIComponent(email)}`)).state,
