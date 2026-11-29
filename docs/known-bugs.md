@@ -8,7 +8,7 @@ Defects found by the Playwright e2e suite (`e2e/`) and not yet fixed. Each one i
 |---|---|---|---|---|
 | 1 | Saving Settings mid-phase shows the wrong remaining time | Timer | Medium | [settings.e2e.ts:111](../e2e/settings.e2e.ts#L111), [:122](../e2e/settings.e2e.ts#L122) |
 | 2 | Reset and phase completion discard custom durations | Timer | Medium (needs decision) | [settings.e2e.ts:133](../e2e/settings.e2e.ts#L133), [:143](../e2e/settings.e2e.ts#L143) |
-| 3 | Sign-in error persists after closing and reopening the dialog | Auth | Low | [auth.e2e.ts:289](../e2e/auth.e2e.ts#L289) |
+| 3 | Sign-in error persists after closing and reopening the dialog | Auth | Low | [auth.e2e.ts:316](../e2e/auth.e2e.ts#L316) |
 | 4 | Caught Pokémon cards can't be opened with the keyboard | Collection (a11y) | Medium | [collection.e2e.ts:235](../e2e/collection.e2e.ts#L235) |
 | 5 | Replayed `POST /api/cycles` returns a different `caughtAt` | API | Cosmetic | [api.e2e.ts:194](../e2e/api.e2e.ts#L194) |
 
