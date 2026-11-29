@@ -6,6 +6,13 @@ const durationSeconds = z.number().int().min(0).max(24 * 60 * 60)
 // Client-sent ISO date strings are ~24-33 chars; 100 is a generous cap.
 const isoDateString = z.string().max(100).nullable()
 
+/**
+ * The shortest phase that earns a Pokémon catch. Enforced by `POST /api/cycles`
+ * (anti-farming) and used as the Settings dialog's input floor, so the UI can
+ * never configure a phase the server will refuse to reward.
+ */
+export const MIN_CATCH_PHASE_SECONDS = 60
+
 export const phaseSchema = z.enum(['FOCUS', 'SHORT_BREAK', 'LONG_BREAK'])
 export const statusSchema = z.enum(['IDLE', 'RUNNING', 'PAUSED'])
 

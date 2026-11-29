@@ -166,6 +166,33 @@ describe('TimerSettings', () => {
     })
   })
 
+  it('treats a sub-minute value like an invalid one (shorter phases earn no catch)', async () => {
+    const timerDispatch = mock((_action: TimerAction) => {})
+
+    renderSettings(initialTimerState, timerDispatch)
+
+    await openSettings()
+
+    const [focusInput] = getInputTriple()
+    expect(focusInput.getAttribute('min')).toBe('1')
+    fireEvent.change(focusInput, { target: { value: '0.5' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }))
+
+    expect(timerDispatch).toHaveBeenCalledWith({ type: 'SET_DURATION', payload: { minutes: 25 } })
+  })
+
+  it('never falls back below one minute, even from a sub-minute stored duration', async () => {
+    const timerDispatch = mock((_action: TimerAction) => {})
+
+    renderSettings({ ...initialTimerState, focusDuration: 30 }, timerDispatch)
+
+    await openSettings()
+    fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }))
+
+    expect(timerDispatch).toHaveBeenCalledWith({ type: 'SET_DURATION', payload: { minutes: 1 } })
+  })
+
   it('can open, cancel, and reopen without broken refs', async () => {
     renderSettings()
 

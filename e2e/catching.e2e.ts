@@ -81,11 +81,29 @@ test('each completion is recorded exactly once', async ({ app, page, account }) 
     await page.clock.fastForward('05:00')
     await app.caughtSpeciesName()
     await app.catchDialog.getByRole('button', { name: 'Got it!' }).click()
+    // page.clock only moved the browser's time; let the server see it pass too.
+    await control.backdatePhases(account.email, 5 * 60)
   }
 
   // Let any duplicate (e.g. StrictMode double effect) POST land before counting.
   await page.clock.fastForward('00:05')
   await expect.poll(async () => (await control.listPhases(account.email)).length).toBe(2)
+})
+
+test('a phase completed without real time passing on the server earns nothing', async ({ app, page, account }) => {
+  // The farming path: fast-forwarding a client clock (here page.clock) to
+  // finish phases back to back. The server paces completions in its own time.
+  await app.breakButton.click()
+  await page.clock.fastForward('05:00')
+  await app.caughtSpeciesName()
+  await app.catchDialog.getByRole('button', { name: 'Got it!' }).click()
+
+  await app.breakButton.click()
+  await page.clock.fastForward('05:00')
+
+  await expect(app.catchDialog.getByRole('heading', { name: "Couldn't catch it" })).toBeVisible()
+  const phases = await control.listPhases(account.email)
+  expect(phases).toHaveLength(1)
 })
 
 test('a session revoked mid-phase shows a catch error instead of a Pokémon', async ({ app, page, account }) => {

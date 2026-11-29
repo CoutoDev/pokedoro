@@ -39,3 +39,26 @@ export function groupIntoSets(records: PhaseRecord[]): PomodoroSet[] {
 
   return sets
 }
+
+/**
+ * Whether a LONG_BREAK completed at `endedAt`, after `history`, would close
+ * a set under the rule above (i.e. it directly follows a set's closing focus
+ * and that set has no long break yet). This decides the long-break catch
+ * bonus, so the rule stays defined in exactly one place.
+ */
+export function longBreakClosesSet(history: PhaseRecord[], endedAt: string): boolean {
+  const candidate: PhaseRecord = {
+    cycleId: 'candidate-long-break',
+    phase: 'LONG_BREAK',
+    outcome: 'COMPLETED',
+    plannedSeconds: 0,
+    elapsedSeconds: 0,
+    endedAt,
+    speciesId: null,
+  }
+  const sets = groupIntoSets([...history, candidate])
+
+  // The candidate is the latest record, so it always lands in the last set:
+  // a complete one only if it attached as that set's closing long break.
+  return sets[sets.length - 1]!.complete
+}

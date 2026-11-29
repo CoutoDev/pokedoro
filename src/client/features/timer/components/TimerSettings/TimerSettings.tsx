@@ -7,6 +7,10 @@ import { Button } from "@/client/ui/Button"
 import { Dialog } from "@/client/ui/Dialog"
 import { Input } from "@/client/ui/Input"
 import { Label } from "@/client/ui/Label"
+import { MIN_CATCH_PHASE_SECONDS } from "@/shared/schemas/pomodoroCycle"
+
+// Shorter phases earn no Pokémon (the server refuses them), so the UI can't configure one.
+const MIN_MINUTES = MIN_CATCH_PHASE_SECONDS / 60
 
 const TimerSettings = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -21,13 +25,15 @@ const TimerSettings = () => {
 
   const handleSaveSettings = () => {
     const safeParse = (input: string | undefined | null, fallbackSeconds: number) => {
-      const fallbackMinutes = Math.floor(fallbackSeconds / 60)
+      // Clamped too: a sub-minute duration restored from older storage must
+      // not re-save as 0 (or below the floor) when its field is left as-is.
+      const fallbackMinutes = Math.max(MIN_MINUTES, Math.floor(fallbackSeconds / 60))
 
       if (input == null || input.trim() === '') {
         return fallbackMinutes
       }
       const num = Number(input)
-      const result = Number.isFinite(num) && num > 0 ? num : fallbackMinutes
+      const result = Number.isFinite(num) && num >= MIN_MINUTES ? num : fallbackMinutes
 
       return result
     }
@@ -80,17 +86,17 @@ const TimerSettings = () => {
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="focus-duration">Focus length (minutes)</Label>
-            <Input id="focus-duration" name="focus" title="Focus time value" ref={focusRef} type="number" defaultValue={formatTime(focusDuration, false)} />
+            <Input id="focus-duration" name="focus" title="Focus time value" ref={focusRef} type="number" min={MIN_MINUTES} defaultValue={formatTime(focusDuration, false)} />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="short-break-duration">Short break length (minutes)</Label>
-            <Input id="short-break-duration" name="short_brake" title="Short break time value" ref={shortBreakRef} type="number" defaultValue={formatTime(shortBreakDuration, false)} />
+            <Input id="short-break-duration" name="short_brake" title="Short break time value" ref={shortBreakRef} type="number" min={MIN_MINUTES} defaultValue={formatTime(shortBreakDuration, false)} />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="long-break-duration">Long break length (minutes)</Label>
-            <Input id="long-break-duration" name="long_break" title="Long break time value" ref={longBreakRef} type="number" defaultValue={formatTime(longBreakDuration, false)} />
+            <Input id="long-break-duration" name="long_break" title="Long break time value" ref={longBreakRef} type="number" min={MIN_MINUTES} defaultValue={formatTime(longBreakDuration, false)} />
           </div>
 
           <div className="flex-col mt-2 flex gap-3 sm:flex-row">

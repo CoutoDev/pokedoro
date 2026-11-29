@@ -84,6 +84,13 @@ for (const [label, value] of [['empty', ''], ['zero', '0'], ['negative', '-5']] 
   })
 }
 
+test('a sub-minute value keeps the previous duration (shorter phases earn no catch)', async ({ app }) => {
+  await app.setDurations({ focus: '30' })
+  await app.setDurations({ focus: '0.5' })
+
+  await app.expectTime('30:00')
+})
+
 test('fractional minutes are accepted', async ({ app }) => {
   await app.setDurations({ focus: '1.5' })
   await app.expectTime('01:30')
@@ -121,16 +128,6 @@ test.describe('known bugs', () => {
     await app.setDurations({})
 
     await app.expectTime('04:00', FAST)
-  })
-
-  test('re-saving a sub-minute duration without edits keeps it', async ({ app }) => {
-    test.fail(true, 'BUG: the dialog prefills whole minutes ("00" for 30s), which re-saves as 0 → a 00:00 focus')
-
-    await app.setDurations({ focus: '0.5' })
-    await app.expectTime('00:30')
-    await app.setDurations({})
-
-    await app.expectTime('00:30', FAST)
   })
 
   test('custom durations survive pressing Reset', async ({ app }) => {

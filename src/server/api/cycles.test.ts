@@ -4,9 +4,10 @@ import { eq } from 'drizzle-orm'
 import { db } from '@/server/db/client'
 import { pomodoroCycles, pokemonCatches, users } from '@/server/db/schema'
 import { createSession, SESSION_COOKIE_NAME } from '@/server/lib/session'
+import * as rollCatchModule from '@/server/pokemon/rollCatch'
 import { caughtPokemonSchema } from '@/shared/schemas/pokemonCatch'
 
-import { createCycle } from './cycles'
+import { createCycle, PACING_SLACK_SECONDS } from './cycles'
 
 async function createUserWithSession(email: string) {
   const id = crypto.randomUUID()
@@ -39,6 +40,39 @@ function postRequest(body: unknown, token?: string) {
 afterEach(() => {
   mock.restore()
 })
+
+const focusCycle = (overrides: Record<string, unknown> = {}) => ({
+  cycleId: crypto.randomUUID(),
+  phase: 'FOCUS',
+  focusDuration: 1500,
+  shortBreakDuration: 300,
+  longBreakDuration: 900,
+  ...overrides,
+})
+
+/** Seeds a recorded phase for `userId` that ended `secondsAgo` seconds before now. */
+async function seedPhase(
+  userId: string,
+  { phase = 'FOCUS', outcome = 'COMPLETED', secondsAgo }: { phase?: 'FOCUS' | 'SHORT_BREAK' | 'LONG_BREAK'; outcome?: 'COMPLETED' | 'STOPPED'; secondsAgo: number },
+) {
+  const endedAt = new Date(Date.now() - secondsAgo * 1000)
+  await db.insert(pomodoroCycles).values({
+    id: crypto.randomUUID(),
+    userId,
+    phase,
+    focusDuration: 1500,
+    shortBreakDuration: 300,
+    longBreakDuration: 900,
+    completedAt: endedAt,
+    createdAt: endedAt,
+    outcome,
+    elapsedSeconds: 1500,
+  })
+}
+
+async function phaseCount(userId: string) {
+  return (await db.select().from(pomodoroCycles).where(eq(pomodoroCycles.userId, userId))).length
+}
 
 describe('createCycle', () => {
   it('returns 403 when the request comes from an untrusted origin', async () => {
@@ -371,5 +405,105 @@ describe('createCycle', () => {
       'Failed to record cycle and catch',
       expect.objectContaining({ userId, phase: 'FOCUS' }),
     )
+  })
+
+  describe('anti-farming', () => {
+    it('returns 422 and records nothing when the phase is shorter than a minute', async () => {
+      const { id, token } = await createUserWithSession('farm-short@example.com')
+
+      const res = await createCycle(postRequest(focusCycle({ focusDuration: 59 }), token))
+
+      expect(res.status).toBe(422)
+      expect((await res.json()).ok).toBe(false)
+      expect(await phaseCount(id)).toBe(0)
+    })
+
+    it('only applies the minimum to the phase that was completed', async () => {
+      const { token } = await createUserWithSession('farm-short-other@example.com')
+
+      const res = await createCycle(postRequest(focusCycle({ shortBreakDuration: 30 }), token))
+
+      expect(res.status).toBe(201)
+    })
+
+    it('returns 429 with Retry-After when a phase completes sooner than its length after the previous one', async () => {
+      const { id, token } = await createUserWithSession('farm-pacing@example.com')
+      await seedPhase(id, { secondsAgo: 60 })
+
+      const res = await createCycle(postRequest(focusCycle(), token))
+
+      expect(res.status).toBe(429)
+      const retryAfter = 1500 - PACING_SLACK_SECONDS - 60
+      expect(Number(res.headers.get('Retry-After'))).toBeGreaterThanOrEqual(retryAfter - 1)
+      expect(Number(res.headers.get('Retry-After'))).toBeLessThanOrEqual(retryAfter + 1)
+      expect(await res.json()).toMatchObject({ ok: false, error: 'Too soon to catch another Pokémon' })
+      expect(await phaseCount(id)).toBe(1)
+      expect(await db.select().from(pokemonCatches).where(eq(pokemonCatches.userId, id))).toHaveLength(0)
+    })
+
+    it('accepts a phase once its length (minus the slack) has passed since the previous one', async () => {
+      const { token, id } = await createUserWithSession('farm-pacing-ok@example.com')
+      await seedPhase(id, { secondsAgo: 1500 - PACING_SLACK_SECONDS + 1 })
+
+      const res = await createCycle(postRequest(focusCycle(), token))
+
+      expect(res.status).toBe(201)
+    })
+
+    it('paces against stopped phases too', async () => {
+      const { id, token } = await createUserWithSession('farm-pacing-stopped@example.com')
+      await seedPhase(id, { outcome: 'STOPPED', secondsAgo: 10 })
+
+      const res = await createCycle(postRequest(focusCycle(), token))
+
+      expect(res.status).toBe(429)
+    })
+
+    it('still replays an already-recorded cycleId (200), even inside the pacing window', async () => {
+      const { token } = await createUserWithSession('farm-replay@example.com')
+      const body = focusCycle()
+
+      const first = await createCycle(postRequest(body, token))
+      const replay = await createCycle(postRequest(body, token))
+
+      expect(first.status).toBe(201)
+      expect(replay.status).toBe(200)
+      expect((await replay.json()).catch.speciesId).toBe((await first.json()).catch.speciesId)
+    })
+
+    it('awards exactly one catch when many completions are POSTed concurrently', async () => {
+      const { id, token } = await createUserWithSession('farm-concurrent@example.com')
+
+      const responses = await Promise.all(
+        Array.from({ length: 10 }, () => createCycle(postRequest(focusCycle(), token))),
+      )
+
+      expect(responses.map((r) => r.status).sort()).toEqual([201, ...Array(9).fill(429)])
+      expect(await db.select().from(pokemonCatches).where(eq(pokemonCatches.userId, id))).toHaveLength(1)
+    })
+
+    it('rolls a long break that does not close a set with short-break odds', async () => {
+      const { id, token } = await createUserWithSession('farm-long-break@example.com')
+      const rollSpy = spyOn(rollCatchModule, 'rollCatch')
+
+      const res = await createCycle(postRequest(focusCycle({ phase: 'LONG_BREAK' }), token))
+
+      expect(res.status).toBe(201)
+      expect(rollSpy).toHaveBeenCalledWith('SHORT_BREAK')
+      // Only the odds change: the phase is still recorded as the long break it was.
+      const [row] = await db.select().from(pomodoroCycles).where(eq(pomodoroCycles.userId, id))
+      expect(row?.phase).toBe('LONG_BREAK')
+    })
+
+    it('rolls a long break that closes a set with long-break odds', async () => {
+      const { id, token } = await createUserWithSession('farm-long-break-set@example.com')
+      for (const secondsAgo of [8000, 7000, 6000, 5000]) await seedPhase(id, { secondsAgo })
+      const rollSpy = spyOn(rollCatchModule, 'rollCatch')
+
+      const res = await createCycle(postRequest(focusCycle({ phase: 'LONG_BREAK' }), token))
+
+      expect(res.status).toBe(201)
+      expect(rollSpy).toHaveBeenCalledWith('LONG_BREAK')
+    })
   })
 })

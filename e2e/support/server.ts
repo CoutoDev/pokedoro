@@ -28,7 +28,7 @@ const { db } = await import('@/server/db/client')
 const { migrate } = await import('drizzle-orm/bun-sqlite/migrator')
 migrate(db, { migrationsFolder: new URL('../../src/server/db/migrations', import.meta.url).pathname })
 
-const { eq } = await import('drizzle-orm')
+const { eq, sql } = await import('drizzle-orm')
 const schema = await import('@/server/db/schema')
 const { createSession } = await import('@/server/lib/session')
 const { resetRateLimits } = await import('@/server/lib/rateLimit')
@@ -183,6 +183,31 @@ Bun.serve({
           }
         }
 
+        return json({ ok: true })
+      },
+    },
+
+    /**
+     * Shifts a user's recorded phases and catches `seconds` into the past —
+     * a stand-in for server time passing, since `page.clock` only fakes the
+     * browser's clock and POST /api/cycles paces completions in server time.
+     */
+    '/phases/backdate': {
+      POST: async (req) => {
+        const { email, seconds } = (await req.json()) as { email: string; seconds: number }
+        const user = await userByEmail(email)
+        // Timestamp columns are stored as unix seconds.
+        await db
+          .update(schema.pomodoroCycles)
+          .set({
+            completedAt: sql`${schema.pomodoroCycles.completedAt} - ${seconds}`,
+            createdAt: sql`${schema.pomodoroCycles.createdAt} - ${seconds}`,
+          })
+          .where(eq(schema.pomodoroCycles.userId, user.id))
+        await db
+          .update(schema.pokemonCatches)
+          .set({ caughtAt: sql`${schema.pokemonCatches.caughtAt} - ${seconds}` })
+          .where(eq(schema.pokemonCatches.userId, user.id))
         return json({ ok: true })
       },
     },

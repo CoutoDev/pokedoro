@@ -6,12 +6,11 @@ Defects found by the Playwright e2e suite (`e2e/`) and not yet fixed. Each one i
 
 | # | Bug | Area | Severity | Pinned by |
 |---|---|---|---|---|
-| 1 | Saving Settings mid-phase shows the wrong remaining time | Timer | Medium | [settings.e2e.ts:104](../e2e/settings.e2e.ts#L104), [:115](../e2e/settings.e2e.ts#L115) |
-| 2 | Re-saving a sub-minute duration sets it to 00:00 | Timer | Low | [settings.e2e.ts:126](../e2e/settings.e2e.ts#L126) |
-| 3 | Reset and phase completion discard custom durations | Timer | Medium (needs decision) | [settings.e2e.ts:136](../e2e/settings.e2e.ts#L136), [:146](../e2e/settings.e2e.ts#L146) |
-| 4 | Sign-in error persists after closing and reopening the dialog | Auth | Low | [auth.e2e.ts:289](../e2e/auth.e2e.ts#L289) |
-| 5 | Caught Pokémon cards can't be opened with the keyboard | Collection (a11y) | Medium | [collection.e2e.ts:235](../e2e/collection.e2e.ts#L235) |
-| 6 | Replayed `POST /api/cycles` returns a different `caughtAt` | API | Cosmetic | [api.e2e.ts:194](../e2e/api.e2e.ts#L194) |
+| 1 | Saving Settings mid-phase shows the wrong remaining time | Timer | Medium | [settings.e2e.ts:111](../e2e/settings.e2e.ts#L111), [:122](../e2e/settings.e2e.ts#L122) |
+| 2 | Reset and phase completion discard custom durations | Timer | Medium (needs decision) | [settings.e2e.ts:133](../e2e/settings.e2e.ts#L133), [:143](../e2e/settings.e2e.ts#L143) |
+| 3 | Sign-in error persists after closing and reopening the dialog | Auth | Low | [auth.e2e.ts:289](../e2e/auth.e2e.ts#L289) |
+| 4 | Caught Pokémon cards can't be opened with the keyboard | Collection (a11y) | Medium | [collection.e2e.ts:235](../e2e/collection.e2e.ts#L235) |
+| 5 | Replayed `POST /api/cycles` returns a different `caughtAt` | API | Cosmetic | [api.e2e.ts:194](../e2e/api.e2e.ts#L194) |
 
 ---
 
@@ -28,15 +27,7 @@ Defects found by the Playwright e2e suite (`e2e/`) and not yet fixed. Each one i
 
 **Suggested fix.** Only update `remaining` when `status === 'IDLE' && phase === 'FOCUS'`. Otherwise leave the in-flight phase untouched.
 
-## 2. Re-saving a sub-minute duration sets it to 00:00
-
-**Symptom.** Set focus to `0.5` minutes → the timer shows `00:30`. Reopen Settings and click *Save and apply* without editing → the focus becomes `00:00`.
-
-**Root cause.** The dialog prefills whole minutes with `formatTime(seconds, false)`, so 30 seconds shows as `"00"` ([TimerSettings.tsx:65](../src/client/features/timer/components/TimerSettings/TimerSettings.tsx#L65), [:83](../src/client/features/timer/components/TimerSettings/TimerSettings.tsx#L83)). On save, `"00"` parses to `0` and is rejected, but the fallback is *also* computed in whole minutes (`Math.floor(30 / 60) = 0`, [TimerSettings.tsx:24](../src/client/features/timer/components/TimerSettings/TimerSettings.tsx#L24)). The result is `{ minutes: 0 }`.
-
-**Suggested fix.** Prefill with `seconds / 60` (allowing decimals), and make the fallback return the exact current duration rather than a floored minute count. Alternatively, reject fractional minutes at input (`step="1"`, `min="1"`).
-
-## 3. Reset and phase completion discard custom durations
+## 2. Reset and phase completion discard custom durations
 
 **Symptom.** Set focus to 10 minutes and short break to 3. Then:
 - Press *Reset* during a session → the timer shows `25:00`, and the next break is `05:00`.
@@ -48,7 +39,7 @@ The saved durations survive a page reload, but not a reset. In practice, custom 
 
 **Needs a decision.** Wiping durations on logout (`useAccountSync`) may be intended. Wiping them after every completed phase almost certainly isn't. If the manual *Reset* button is also meant to keep settings, a fix could keep `focusDuration` / `shortBreakDuration` / `longBreakDuration` in `RESET` and add a separate action (e.g. `RESET_ALL`) for logout. The two pinning tests are separate, so either case can be resolved on its own.
 
-## 4. Sign-in error persists after closing and reopening the dialog
+## 3. Sign-in error persists after closing and reopening the dialog
 
 **Symptom.** Enter an invalid email (e.g. `a@b`) → "Invalid email" appears. Close the dialog and open it again → the empty form still shows "Invalid email". The same happens with "Invalid code", "Too many attempts", etc.
 
@@ -56,7 +47,7 @@ The saved durations survive a page reload, but not a reset. In practice, custom 
 
 **Suggested fix.** Add an `AUTH_CLEAR_ERROR` action and dispatch it from `handleCloseLogin`, or keep the error in `Login`'s local state.
 
-## 5. Caught Pokémon cards can't be opened with the keyboard (accessibility)
+## 4. Caught Pokémon cards can't be opened with the keyboard (accessibility)
 
 **Symptom.** In the Collection, a caught Pokémon's details open only on mouse click or tap. Tab never focuses the cards, and Enter/Space do nothing.
 
@@ -64,11 +55,11 @@ The saved durations survive a page reload, but not a reset. In practice, custom 
 
 **Suggested fix.** Render the caught card as a `<button type="button">` with an accessible name (e.g. "Pikachu, caught 2 times"). That gives focus, Enter/Space and screen-reader semantics for free.
 
-## 6. Replayed `POST /api/cycles` returns a different `caughtAt` (cosmetic)
+## 5. Replayed `POST /api/cycles` returns a different `caughtAt` (cosmetic)
 
 **Symptom.** Posting the same `cycleId` twice is correctly idempotent: the first call returns 201, the second 200, with the same species and one catch row. However, the first response returns `caughtAt` with milliseconds (`…:47.383Z`), and the replay returns `…:47.000Z`.
 
-**Root cause.** The 201 path echoes the in-memory `Date` ([cycles.ts:59](../src/server/api/cycles.ts#L59)). The replay path reads the stored row, and SQLite timestamp columns (`mode: 'timestamp'`) keep whole seconds only ([cycles.ts:84](../src/server/api/cycles.ts#L84)).
+**Root cause.** The 201 path echoes the in-memory `Date` ([cycles.ts:138](../src/server/api/cycles.ts#L138)). The replay path reads the stored row, and SQLite timestamp columns (`mode: 'timestamp'`) keep whole seconds only ([cycles.ts:100](../src/server/api/cycles.ts#L100)).
 
 **Suggested fix.** Truncate `now` to whole seconds before inserting and echoing it, or return the inserted row's value from the transaction.
 
