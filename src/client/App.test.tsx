@@ -93,6 +93,17 @@ describe('App', () => {
     expect(document.querySelector('.pomodoro-timer')).not.toBeNull()
   })
 
+  it('switches to the stats view and marks its nav button current', () => {
+    render(<App />)
+
+    const statsButton = screen.getByRole('button', { name: /stats/i })
+    fireEvent.click(statsButton)
+
+    expect(document.querySelector('.pomodoro-timer')).toBeNull()
+    expect(screen.getByText('Sign in to see your stats')).not.toBeNull()
+    expect(statsButton.getAttribute('aria-current')).toBe('true')
+  })
+
   it('preserves timer state (status, remaining) across a view toggle', () => {
     render(<App />)
 

@@ -21,6 +21,7 @@ Sign-in uses passwordless email OTP. Without `RESEND_API_KEY` set, the server lo
 bun start              # production server (NODE_ENV=production)
 bun run build          # production build to dist/
 bun test               # run the test suite (coverage runs automatically)
+bun run test:e2e       # Playwright e2e suite (first run: bunx playwright install chromium)
 bunx tsc --noEmit      # typecheck
 bun run db:generate    # generate a Drizzle migration from schema.ts changes
 ```
