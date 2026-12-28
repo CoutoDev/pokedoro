@@ -1,3 +1,7 @@
+import { isIP } from 'node:net'
+
+import { getTrustedProxyHops } from './proxyConfig'
+
 export type RateLimitResult = {
   allowed: boolean
   retryAfterMs: number
@@ -62,6 +66,23 @@ export type IpSource = {
   requestIP: (request: Request) => { address: string } | null
 }
 
+/**
+ * Behind TRUST_PROXY proxies the socket address is the proxy's, so the client's
+ * is read from X-Forwarded-For, counting from the right: entries further left
+ * are whatever the client chose to send.
+ */
+function forwardedIp(req: Request): string | null {
+  const hops = getTrustedProxyHops()
+  if (hops === 0) return null
+
+  const entry = req.headers.get('x-forwarded-for')?.split(',').at(-hops)?.trim()
+
+  return entry && isIP(entry) ? entry : null
+}
+
 export function getClientIp(req: Request, server?: IpSource): string {
+  const forwarded = forwardedIp(req)
+  if (forwarded) return forwarded
+
   return server?.requestIP(req)?.address ?? 'unknown'
 }

@@ -35,6 +35,8 @@ Coverage thresholds/reporters and preload (`happydom.ts`, for DOM APIs in tests)
 | `RESEND_API_KEY` | Sends OTP emails via Resend. If unset, OTP codes are logged to the server console instead (dev fallback) — throws on boot if unset with `NODE_ENV=production`. |
 | `OTP_FROM_EMAIL` | From-address for OTP emails; must be a verified Resend sender/domain in production. |
 | `OTP_SECRET` | HMAC pepper for stored OTP code hashes. Falls back to a fixed insecure dev key if unset; throws on boot if unset with `NODE_ENV=production`. |
+| `PUBLIC_ORIGIN` | Origin browsers use (e.g. `https://app.example.com`). Required behind a TLS-terminating proxy, or every POST/PUT gets 403. |
+| `TRUST_PROXY` | Number of reverse proxies in front of the server; rate limits then take the client IP from `X-Forwarded-For`. Leave unset if the server is reachable directly. |
 
 ## Architecture
 
@@ -130,6 +132,8 @@ A **classic Pomodoro cycle ("set")** is `FOCUSES_PER_SET` (4, in `shared/stats/g
 **Auth flow (passwordless email OTP)**: the two genuinely complex flows live in `server/auth/service.ts` as plain-data use cases — `requestOtpForEmail(email)` and `verifyOtpAndSignIn(email, code)` — extracted from their HTTP handlers, which shrink to parse → rate-limit/CSRF → call service → serialize. `verifyOtpAndSignIn` atomically claims an OTP attempt (a single `UPDATE ... WHERE attempts < OTP_MAX_ATTEMPTS` statement — see its comment for why this must not be a separate read+write), registers a new user on first sign-in, and returns a discriminated outcome (`expired_or_not_found` / `too_many_attempts` / `invalid_code` / `user_creation_failed` / `success`) that the handler maps to a status code and body. Only the session token's SHA-256 hash and an HMAC-peppered OTP hash are ever stored — nothing recoverable from a DB dump.
 
 **`server/lib/rateLimit.ts`** wraps its state behind a `RateLimiter` interface (`InMemoryRateLimiter` implements it); `consumeRateLimit`/`resetRateLimits`/`getClientIp` are the stable call-site API. The in-memory implementation is per-instance and loses state on restart — it's the component to replace with a shared-store (e.g. Redis) implementation the day this app runs more than one server instance.
+
+**Behind a reverse proxy** (`server/lib/proxyConfig.ts`): `PUBLIC_ORIGIN` is the origin the CSRF check expects (otherwise `req.url`'s, which is `http://` behind TLS termination), and `TRUST_PROXY=<hops>` makes `getClientIp` read `X-Forwarded-For` from the right. Both are optional, validated at boot.
 
 **`server/db/schema.ts`** (Drizzle, SQLite): `users`, `otp_codes`, `sessions`, `pomodoro_cycles`, `timer_states` (one JSON blob per user, keyed by `userId`, validated on write against `timerStateWireSchema`), `pomodoro_cycles` is one row per **phase** (not per classic cycle) with `outcome` (`COMPLETED` | `STOPPED`) and `elapsedSeconds`; `completedAt` is the phase's end time (server time of the POST), including for stopped phases. `pokemon_catches` (`userId` FK + index, `cycleId` FK with a `UNIQUE` index enforcing at-most-one-catch-per-cycle, `speciesId`, `caughtAt`).
 

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 import { consumeRateLimit, getClientIp, resetRateLimits } from './rateLimit'
 
 afterEach(() => {
+  delete process.env.TRUST_PROXY
   resetRateLimits()
   spyOn(Date, 'now').mockRestore()
 })
@@ -66,5 +67,35 @@ describe('getClientIp', () => {
     const server = { requestIP: () => ({ address: '203.0.113.5' }) }
 
     expect(getClientIp(new Request('http://localhost/'), server)).toBe('203.0.113.5')
+  })
+
+  const proxy = { requestIP: () => ({ address: '127.0.0.1' }) }
+
+  function forwarded(value: string) {
+    return new Request('http://localhost/', { headers: { 'X-Forwarded-For': value } })
+  }
+
+  it('ignores X-Forwarded-For unless TRUST_PROXY is set', () => {
+    expect(getClientIp(forwarded('198.51.100.7'), proxy)).toBe('127.0.0.1')
+  })
+
+  it('takes the entry appended by the trusted proxy, not the ones the client sent', () => {
+    process.env.TRUST_PROXY = '1'
+
+    expect(getClientIp(forwarded('1.2.3.4, 198.51.100.7'), proxy)).toBe('198.51.100.7')
+  })
+
+  it('counts back one entry per trusted proxy', () => {
+    process.env.TRUST_PROXY = '2'
+
+    expect(getClientIp(forwarded('1.2.3.4, 2001:db8::1, 10.0.0.2'), proxy)).toBe('2001:db8::1')
+  })
+
+  it('falls back to the socket address when the header is missing, short or not an IP', () => {
+    process.env.TRUST_PROXY = '2'
+
+    expect(getClientIp(new Request('http://localhost/'), proxy)).toBe('127.0.0.1')
+    expect(getClientIp(forwarded('198.51.100.7'), proxy)).toBe('127.0.0.1')
+    expect(getClientIp(forwarded('garbage, 10.0.0.2'), proxy)).toBe('127.0.0.1')
   })
 })

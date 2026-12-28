@@ -34,6 +34,8 @@ bun run db:generate    # generate a Drizzle migration from schema.ts changes
 | `RESEND_API_KEY` | Sends OTP emails via Resend. Unset in dev falls back to console-logged codes; required in production. |
 | `OTP_FROM_EMAIL` | From-address for OTP emails; must be a verified Resend sender/domain in production. |
 | `OTP_SECRET` | HMAC pepper for stored OTP hashes. Required in production; generate with `openssl rand -hex 32`. |
+| `PUBLIC_ORIGIN` | Origin browsers use (e.g. `https://app.example.com`). Required behind a TLS-terminating proxy, or every POST/PUT gets 403. |
+| `TRUST_PROXY` | Number of reverse proxies in front of the server; rate limits then take the client IP from `X-Forwarded-For`. Leave unset if the server is reachable directly. |
 
 ## Architecture and engineering concepts
 
