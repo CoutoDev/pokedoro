@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it } from 'bun:test'
 
 import { isJsonRequest, isTrustedOrigin, rejectCrossSiteJsonRequest } from './csrf'
 
@@ -41,6 +41,26 @@ describe('isTrustedOrigin', () => {
 
   it('returns true when neither header is present', () => {
     expect(isTrustedOrigin(request())).toBe(true)
+  })
+})
+
+describe('isTrustedOrigin with PUBLIC_ORIGIN', () => {
+  afterEach(() => {
+    delete process.env.PUBLIC_ORIGIN
+  })
+
+  it('accepts the public origin even though the request URL is plain http', () => {
+    process.env.PUBLIC_ORIGIN = 'https://app.example.com'
+
+    expect(isTrustedOrigin(request({ origin: 'https://app.example.com' }))).toBe(true)
+  })
+
+  it('rejects any other origin, including the request URL one', () => {
+    process.env.PUBLIC_ORIGIN = 'https://app.example.com'
+
+    expect(isTrustedOrigin(request({ origin: 'https://evil.example.com' }))).toBe(false)
+    expect(isTrustedOrigin(request({ origin: 'http://app.example.com' }))).toBe(false)
+    expect(isTrustedOrigin(request({ origin: 'http://localhost' }))).toBe(false)
   })
 })
 

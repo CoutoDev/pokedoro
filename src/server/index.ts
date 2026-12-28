@@ -10,6 +10,7 @@ import { createStoppedCycle } from '@/server/api/stoppedCycles'
 import { getPokemonCatches } from '@/server/api/pokemonCatches'
 import { getTimerState, saveTimerState } from '@/server/api/timerState'
 import { purgeExpiredAuthRecords } from '@/server/lib/cleanup'
+import { getPublicOrigin, getTrustedProxyHops } from '@/server/lib/proxyConfig'
 
 import { createStaticHandler } from '@/server/lib/staticAssets'
 
@@ -20,6 +21,10 @@ const isProduction = process.env.NODE_ENV === 'production'
 const appRoute = isProduction
   ? createStaticHandler(new URL('../../dist', import.meta.url).pathname)
   : (await import('../client/index.html')).default
+
+// Fail at boot, not on the first request, if a proxy setting is malformed.
+getPublicOrigin()
+getTrustedProxyHops()
 
 const PURGE_INTERVAL_MS = 15 * 60 * 1000
 

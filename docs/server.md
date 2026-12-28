@@ -19,4 +19,6 @@
 
 **`server/lib/rateLimit.ts`** wraps its state behind a `RateLimiter` interface (`InMemoryRateLimiter` implements it); `consumeRateLimit`/`resetRateLimits`/`getClientIp` are the stable call-site API. The in-memory implementation is per-instance and loses state on restart — it's the component to replace with a shared-store (e.g. Redis) implementation the day this app runs more than one server instance.
 
+**Behind a reverse proxy** (`server/lib/proxyConfig.ts`): `PUBLIC_ORIGIN` is the origin the CSRF check expects (otherwise `req.url`'s, which is `http://` behind TLS termination), and `TRUST_PROXY=<hops>` makes `getClientIp` read `X-Forwarded-For` from the right. Both are optional, validated at boot.
+
 **`server/db/schema.ts`** (Drizzle, SQLite): `users`, `otp_codes`, `sessions`, `pomodoro_cycles`, `timer_states` (one JSON blob per user, keyed by `userId`, validated on write against `timerStateWireSchema`), `pokemon_catches` (`userId` FK + index, `cycleId` FK with a `UNIQUE` index enforcing at-most-one-catch-per-cycle, `speciesId`, `caughtAt`).
